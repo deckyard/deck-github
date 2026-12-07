@@ -45,7 +45,7 @@ A connection to github.com or a GitHub Enterprise Server.
 | `graphqlUrl as string` | the GraphQL™ endpoint |
 | `token as string` | the token; "" for anonymous reads |
 | `userAgent as string` | the `User-Agent` header |
-| `tls as http.TlsOptions` | certificate checking |
+| `tls as net.TLSOptions` | certificate checking |
 | `timeoutMs as int` | the idle timeout of each request; 0 for 30 s |
 | `retries as int` | retries of a GET answered 5xx or rate limited |
 | `allowPlainHttp as bool` | whether plain `http` to another machine is allowed (the token then crosses the network in clear) |

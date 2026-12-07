@@ -87,7 +87,7 @@ export def const MAX_WORKFLOW_INPUTS as int init 25;
  * @field graphqlUrl {string} the GraphQL endpoint
  * @field token {string} the token; "" for anonymous reads
  * @field userAgent {string} the `User-Agent` header
- * @field tls {http.TlsOptions} certificate checking
+ * @field tls {net.TLSOptions} certificate checking
  * @field timeoutMs {int} the idle timeout of each request; 0 for 30 s
  * @field retries {int} retries of a GET answered 5xx or rate limited
  * @field allowPlainHttp {bool} whether plain `http` to another machine is
@@ -99,7 +99,7 @@ export def struct Client {
     graphqlUrl as string,
     token as string,
     userAgent as string,
-    tls as http.TlsOptions,
+    tls as net.TLSOptions,
     timeoutMs as int,
     retries as int,
     allowPlainHttp as bool
@@ -1262,7 +1262,7 @@ func exchange(c as Client, method as string, path as string, body as string) {
         $headers["Content-Type"] = "application/json";
     }
     def o as http.Options;
-    $o.tls = $c.tls;
+    $o.tlsOptions = $c.tls;
     $o.timeoutMs = $c.timeoutMs;
     if ($verb == "GET") {
         $o.maxRedirects = 3;
@@ -4493,17 +4493,14 @@ func items(v as json.Value, ptr as string) {
 # httpOptions is the http.Options a positional timeout, body cap and TLS
 # setting stand for: a timeout of 0 means no idle timeout, as it did for the
 # positional calls.
-func httpOptions(timeoutMs as int, maxBytes as int, tls as http.TlsOptions) {
+func httpOptions(timeoutMs as int, maxBytes as int, tls as net.TLSOptions) {
     def o as http.Options;
     $o.timeoutMs = $timeoutMs;
     if ($timeoutMs == 0) {
         $o.timeoutMs = math.MAX_INT;
     }
     $o.maxBytes = $maxBytes;
-    def t as net.TLSOptions;
-    $t.skipVerify = $tls.skipVerify;
-    $t.caCert = $tls.caCert;
-    $o.tlsOptions = $t;
+    $o.tlsOptions = $tls;
     return $o;
 }
 
