@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 # pragma-jennifer-capability: net
 
 /**
@@ -642,8 +642,7 @@ def const DEFAULT_TIMEOUT_MS as int init 30000;
 # The first backoff of a retried GET answered 5xx, doubled per attempt.
 def const BACKOFF_MS as int init 1000;
 
-# The largest int: the cap passed on for "no limit" (`math.MAX_INT` from
-# Jennifer 0.28.0 on; written out so 0.27.0 runs it too).
+# The largest int: the cap passed on for "no limit".
 def const NO_LIMIT as int init 9223372036854775807;
 
 # The redirects `downloadAsset` follows, none of them with the token.
@@ -710,6 +709,17 @@ func shown(text as string) {
 }
 
 /**
+ * An address as an error message quotes it: as `shown`, with a user name and
+ * password in front of the host cut out.
+ *
+ * @param address {string} the caller's address
+ * @return {string} the address in double quotes
+ */
+func shownAddress(address as string) {
+    return shown(regex.replace('(?s)^([^/]*//)?.*@', $address, '$1***@'));
+}
+
+/**
  * A URL as an error message shows it: without its query, which on a
  * download link carries a signature.
  *
@@ -742,7 +752,7 @@ func withoutQuery(url as string) {
  *   $c = github.client("https://github.example.com");     # Enterprise Server
  *   $c = github.withPlainHttp(github.client("http://ghes.lan"));
  */
-export func client(address as string) {
+export func client(address as string) as Client {
     def text as string init strings.trim($address);
     if ($text == "") {
         fail("the address is empty");
@@ -753,7 +763,7 @@ export func client(address as string) {
         $scheme = strings.lower($rest[..strings.indexOf($rest, "://")]);
         $rest = $rest[strings.indexOf($rest, "://") + 3..len($rest)];
         if ($scheme != "https" and $scheme != "http") {
-            fail("an address is https:// or http://, got " + shown($address));
+            fail("an address is https:// or http://, got " + shownAddress($address));
         }
     }
     while (strings.endsWith($rest, "/")) {
@@ -763,7 +773,7 @@ export func client(address as string) {
         $rest = $rest[..len($rest) - len("/api/v3")];
     }
     if (not regex.matches('^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$', $rest)) {
-        fail("an address is a host, host:port or https://host, got " + shown($address));
+        fail("an address is a host, host:port or https://host, got " + shownAddress($address));
     }
     def host as string init strings.lower($rest);
     # The same server, written the long way: a default port, a trailing dot.
@@ -775,13 +785,13 @@ export func client(address as string) {
         $host = $host[..len($host) - 1];
     }
     if ($host == "") {
-        fail("an address is a host, host:port or https://host, got " + shown($address));
+        fail("an address is a host, host:port or https://host, got " + shownAddress($address));
     }
     def c as Client;
     $c.userAgent = USER_AGENT;
     if ($host == "github.com" or $host == "api.github.com") {
         if ($scheme != "https") {
-            fail("github.com is reached over https://, got " + shown($address));
+            fail("github.com is reached over https://, got " + shownAddress($address));
         }
         $c.url = "https://api.github.com";
         $c.uploadUrl = "https://uploads.github.com";
@@ -805,7 +815,7 @@ export func client(address as string) {
  * @example
  *   def c as github.Client init github.withPlainHttp(github.client("http://ghes.lan"));
  */
-export func withPlainHttp(c as Client) {
+export func withPlainHttp(c as Client) as Client {
     $c.allowPlainHttp = true;
     return $c;
 }
@@ -839,7 +849,7 @@ func checkPlain(c as Client) {
  * @throws {GithubError} kind `"github"` when the token holds spaces or
  *   control characters
  */
-export func withToken(c as Client, token as string) {
+export func withToken(c as Client, token as string) as Client {
     if (regex.matches('[\s\x00-\x1f\x7f]', $token)) {
         fail("a token holds no spaces or control characters");
     }
@@ -857,7 +867,7 @@ export func withToken(c as Client, token as string) {
  * @throws {GithubError} kind `"github"` when it is empty or holds control
  *   characters
  */
-export func withUserAgent(c as Client, agent as string) {
+export func withUserAgent(c as Client, agent as string) as Client {
     if (strings.trim($agent) == "" or regex.matches('[\x00-\x1f\x7f]', $agent)) {
         fail("a user agent is not empty and holds no control characters");
     }
@@ -873,7 +883,7 @@ export func withUserAgent(c as Client, agent as string) {
  * @param pem {bytes} the certificate
  * @return {Client} the changed copy
  */
-export func withCaCert(c as Client, pem as bytes) {
+export func withCaCert(c as Client, pem as bytes) as Client {
     $c.tls.caCert = $pem;
     $c.tls.skipVerify = false;
     return $c;
@@ -886,7 +896,7 @@ export func withCaCert(c as Client, pem as bytes) {
  * @param c {Client} the client
  * @return {Client} the changed copy
  */
-export func withInsecure(c as Client) {
+export func withInsecure(c as Client) as Client {
     $c.tls.skipVerify = true;
     return $c;
 }
@@ -899,7 +909,7 @@ export func withInsecure(c as Client) {
  * @return {Client} the changed copy
  * @throws {GithubError} kind `"github"` when it is negative
  */
-export func withTimeout(c as Client, ms as int) {
+export func withTimeout(c as Client, ms as int) as Client {
     if ($ms < 0) {
         fail("a timeout is 0 or more milliseconds, got " + convert.toString($ms));
     }
@@ -919,7 +929,7 @@ export func withTimeout(c as Client, ms as int) {
  * @return {Client} the changed copy
  * @throws {GithubError} kind `"github"` when it is negative
  */
-export func withRetries(c as Client, n as int) {
+export func withRetries(c as Client, n as int) as Client {
     if ($n < 0) {
         fail("retries are 0 or more, got " + convert.toString($n));
     }
@@ -1335,7 +1345,7 @@ func decoded(body as string, what as string) {
  * @example
  *   def labels as json.Value init github.call($c, "GET", "/repos/me/app/labels", "");
  */
-export func call(c as Client, method as string, path as string, body as string) {
+export func call(c as Client, method as string, path as string, body as string) as json.Value {
     def r as http.Response init exchange($c, $method, $path, $body);
     return decoded($r.body, strings.upper($method) + " " + $path);
 }
@@ -1466,7 +1476,7 @@ func collect(c as Client, path as string) {
  *   list, or when the next page is on another server
  * @throws {Error} kind `"limit"` past `MAX_PAGES` pages
  */
-export func getAll(c as Client, path as string) {
+export func getAll(c as Client, path as string) as list of json.Value {
     return collect($c, $path).entries;
 }
 
@@ -1517,7 +1527,7 @@ func stringList(names as list of string) {
  *   def q as string init "query($login:String!){user(login:$login){name}}";
  *   def d as json.Value init github.graphql($c, $q, $v);
  */
-export func graphql(c as Client, query as string, variables as json.Value) {
+export func graphql(c as Client, query as string, variables as json.Value) as json.Value {
     if (strings.trim($query) == "") {
         fail("a GraphQL request needs a query");
     }
@@ -1581,7 +1591,7 @@ func userFrom(d as json.Value, p as string) {
  * @throws {GithubError} kind `"github"` without a valid token (HTTP 401), or
  *   as `call`
  */
-export func currentUser(c as Client) {
+export func currentUser(c as Client) as User {
     return userFrom(call($c, "GET", "/user", ""), "");
 }
 
@@ -1594,7 +1604,7 @@ export func currentUser(c as Client) {
  * @throws {GithubError} kind `"github"` as `call`; an Enterprise Server
  *   without rate limits answers HTTP 404
  */
-export func rateLimit(c as Client) {
+export func rateLimit(c as Client) as RateLimit {
     def d as json.Value init call($c, "GET", "/rate_limit", "");
     return RateLimit{
         limit: numberAt($d, "/resources/core/limit"),
@@ -1653,7 +1663,7 @@ func repositoriesFrom(docs as list of json.Value) {
  * @throws {GithubError} kind `"github"` when it does not exist or the token
  *   may not see it (HTTP 404), or as `call`
  */
-export func repository(c as Client, repo as string) {
+export func repository(c as Client, repo as string) as Repository {
     return repositoryFrom(call($c, "GET", repoPath($repo), ""));
 }
 
@@ -1665,7 +1675,7 @@ export func repository(c as Client, repo as string) {
  * @return {list of Repository} the repositories
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func repositories(c as Client, owner as string) {
+export func repositories(c as Client, owner as string) as list of Repository {
     return repositoriesFrom(getAll($c, "/users/" + checkOwner($owner) + "/repos"));
 }
 
@@ -1677,7 +1687,7 @@ export func repositories(c as Client, owner as string) {
  * @return {list of Repository} the repositories
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func myRepositories(c as Client) {
+export func myRepositories(c as Client) as list of Repository {
     return repositoriesFrom(getAll($c, "/user/repos"));
 }
 
@@ -1698,7 +1708,7 @@ export func createRepository(
     owner as string,
     name as string,
     description as string,
-    isPrivate as bool) {
+    isPrivate as bool) as Repository {
     def path as string init "/user/repos";
     if ($owner != "") {
         $path = "/orgs/" + checkOwner($owner) + "/repos";
@@ -1720,7 +1730,7 @@ export func createRepository(
  * @throws {GithubError} kind `"github"` when the token may not (HTTP 403),
  *   or as `call`
  */
-export func deleteRepository(c as Client, repo as string) {
+export func deleteRepository(c as Client, repo as string) as null {
     call($c, "DELETE", repoPath($repo), "");
 }
 
@@ -1734,7 +1744,11 @@ export func deleteRepository(c as Client, repo as string) {
  * @return {Repository} the repository
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func editRepository(c as Client, repo as string, description as string, homepage as string) {
+export func editRepository(
+    c as Client,
+    repo as string,
+    description as string,
+    homepage as string) as Repository {
     def doc as string init objectOf({"description": $description, "homepage": $homepage}, {});
     return repositoryFrom(call($c, "PATCH", repoPath($repo), $doc));
 }
@@ -1748,7 +1762,7 @@ export func editRepository(c as Client, repo as string, description as string, h
  * @return {Repository} the repository
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func setArchived(c as Client, repo as string, archived as bool) {
+export func setArchived(c as Client, repo as string, archived as bool) as Repository {
     def doc as string init objectOf({}, {"archived": $archived});
     return repositoryFrom(call($c, "PATCH", repoPath($repo), $doc));
 }
@@ -1762,7 +1776,7 @@ export func setArchived(c as Client, repo as string, archived as bool) {
  * @return {Repository} the repository
  * @throws {GithubError} kind `"github"` on an empty name, or as `call`
  */
-export func setDefaultBranch(c as Client, repo as string, branch as string) {
+export func setDefaultBranch(c as Client, repo as string, branch as string) as Repository {
     segments($branch, "branch");
     return repositoryFrom(call(
         $c,
@@ -1783,7 +1797,11 @@ export func setDefaultBranch(c as Client, repo as string, branch as string) {
  * @return {Repository} the fork
  * @throws {GithubError} kind `"github"` on a bad name, or as `call`
  */
-export func forkRepository(c as Client, repo as string, organization as string, name as string) {
+export func forkRepository(
+    c as Client,
+    repo as string,
+    organization as string,
+    name as string) as Repository {
     if ($organization != "") {
         checkOwner($organization);
     }
@@ -1803,7 +1821,7 @@ export func forkRepository(c as Client, repo as string, organization as string, 
  * @return {list of Repository} the matches, best first
  * @throws {GithubError} kind `"github"` on an empty query, or as `getAll`
  */
-export func searchRepositories(c as Client, query as string) {
+export func searchRepositories(c as Client, query as string) as list of Repository {
     if (strings.trim($query) == "") {
         fail("a search needs a query");
     }
@@ -1818,7 +1836,7 @@ export func searchRepositories(c as Client, query as string) {
  * @return {list of User} the collaborators
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func collaborators(c as Client, repo as string) {
+export func collaborators(c as Client, repo as string) as list of User {
     def out as list of User init [];
     for (def d in getAll($c, repoPath($repo) + "/collaborators")) {
         $out[] = userFrom($d, "");
@@ -1839,7 +1857,11 @@ def const PERMISSIONS as list of string init ["pull", "triage", "push", "maintai
  * @param permission {string} `pull`, `triage`, `push`, `maintain` or `admin`
  * @throws {GithubError} kind `"github"` on another permission, or as `call`
  */
-export func addCollaborator(c as Client, repo as string, name as string, permission as string) {
+export func addCollaborator(
+    c as Client,
+    repo as string,
+    name as string,
+    permission as string) as null {
     if (not lists.contains(PERMISSIONS, $permission)) {
         fail("a permission is one of " + strings.join(PERMISSIONS, ", ") + ", got " +
             shown($permission));
@@ -1856,7 +1878,7 @@ export func addCollaborator(c as Client, repo as string, name as string, permiss
  * @param name {string} the user
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func removeCollaborator(c as Client, repo as string, name as string) {
+export func removeCollaborator(c as Client, repo as string, name as string) as null {
     call($c, "DELETE", repoPath($repo) + "/collaborators/" + checkOwner($name), "");
 }
 
@@ -1888,7 +1910,7 @@ func hookFrom(d as json.Value) {
  * @return {list of Hook} the webhooks
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func hooks(c as Client, repo as string) {
+export func hooks(c as Client, repo as string) as list of Hook {
     def out as list of Hook init [];
     for (def d in getAll($c, repoPath($repo) + "/hooks")) {
         $out[] = hookFrom($d);
@@ -1914,7 +1936,7 @@ export func createHook(
     repo as string,
     url as string,
     secret as string,
-    events as list of string) {
+    events as list of string) as Hook {
     if (not regex.matches('^https?://[^\s]+$', $url)) {
         fail("a webhook URL is http:// or https://, got " + shown($url));
     }
@@ -1938,7 +1960,7 @@ export func createHook(
  * @param id {int} the hook id
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func deleteHook(c as Client, repo as string, id as int) {
+export func deleteHook(c as Client, repo as string, id as int) as null {
     call($c, "DELETE", repoPath($repo) + "/hooks/" + idOf($id, "hook id"), "");
 }
 
@@ -1950,7 +1972,7 @@ export func deleteHook(c as Client, repo as string, id as int) {
  * @return {list of Branch} the branches
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func branches(c as Client, repo as string) {
+export func branches(c as Client, repo as string) as list of Branch {
     def out as list of Branch init [];
     for (def d in getAll($c, repoPath($repo) + "/branches")) {
         $out[] = Branch{
@@ -1970,7 +1992,7 @@ export func branches(c as Client, repo as string) {
  * @return {list of Tag} the tags
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func tags(c as Client, repo as string) {
+export func tags(c as Client, repo as string) as list of Tag {
     def out as list of Tag init [];
     for (def d in getAll($c, repoPath($repo) + "/tags")) {
         $out[] = Tag{name: field($d, "/name"), sha: field($d, "/commit/sha"), message: ""};
@@ -2028,7 +2050,7 @@ func createRef(c as Client, repo as string, ref as string, sha as string) {
  * @throws {GithubError} kind `"github"` on a bad name, or when it exists
  *   (HTTP 422)
  */
-export func createBranch(c as Client, repo as string, name as string, from as string) {
+export func createBranch(c as Client, repo as string, name as string, from as string) as Branch {
     segments($name, "branch");
     def sha as string init commitOf($c, $repo, $from);
     def d as json.Value init createRef($c, $repo, "refs/heads/" + $name, $sha);
@@ -2044,7 +2066,7 @@ export func createBranch(c as Client, repo as string, name as string, from as st
  * @throws {GithubError} kind `"github"` when it is protected or the default
  *   branch (HTTP 422), or as `call`
  */
-export func deleteBranch(c as Client, repo as string, name as string) {
+export func deleteBranch(c as Client, repo as string, name as string) as null {
     call($c, "DELETE", repoPath($repo) + "/git/refs/heads/" + segments($name, "branch"), "");
 }
 
@@ -2067,7 +2089,7 @@ export func createTag(
     repo as string,
     name as string,
     target as string,
-    message as string) {
+    message as string) as Tag {
     segments($name, "tag");
     def sha as string init commitOf($c, $repo, $target);
     def object as string init $sha;
@@ -2094,7 +2116,7 @@ export func createTag(
  * @param name {string} the tag
  * @throws {GithubError} kind `"github"` when it is protected, or as `call`
  */
-export func deleteTag(c as Client, repo as string, name as string) {
+export func deleteTag(c as Client, repo as string, name as string) as null {
     call($c, "DELETE", repoPath($repo) + "/git/refs/tags/" + segments($name, "tag"), "");
 }
 
@@ -2112,8 +2134,8 @@ func fetchBytes(c as Client, url as string, headers as map of string to string, 
     checkPlain($c);
     def what as string init "GET " + withoutQuery($url);
     def r as http.BytesResponse;
-    # The deck's "negative for no limit" becomes the largest cap: from Jennifer
-    # 0.28.0 on, `http` refuses a negative cap (its "none" is the largest int).
+    # The deck's "negative for no limit" becomes the largest cap: `http`
+    # refuses a negative cap (its "none" is the largest int).
     def cap as int init $maxBytes;
     if ($cap < 0) {
         $cap = NO_LIMIT;
@@ -2164,7 +2186,12 @@ func fetchBytes(c as Client, url as string, headers as map of string to string, 
  * @example
  *   def v as bytes init github.readFile($c, "me/app", "VERSION", "main", 4096);
  */
-export func readFile(c as Client, repo as string, path as string, ref as string, maxBytes as int) {
+export func readFile(
+    c as Client,
+    repo as string,
+    path as string,
+    ref as string,
+    maxBytes as int) as bytes {
     if ($maxBytes > MAX_FILE_BYTES) {
         fail("a file is read up to " + convert.toString(MAX_FILE_BYTES) + " bytes, got maxBytes " +
             convert.toString($maxBytes));
@@ -2237,7 +2264,7 @@ export func writeFile(
     path as string,
     data as bytes,
     message as string,
-    branch as string) {
+    branch as string) as string {
     if (strings.trim($message) == "") {
         fail("a commit needs a message");
     }
@@ -2270,7 +2297,7 @@ export func deleteFile(
     repo as string,
     path as string,
     message as string,
-    branch as string) {
+    branch as string) as string {
     if (strings.trim($message) == "") {
         fail("a commit needs a message");
     }
@@ -2294,7 +2321,11 @@ export func deleteFile(
  * @throws {GithubError} kind `"github"` when it does not exist or is a
  *   file, or as `call`
  */
-export func listDirectory(c as Client, repo as string, path as string, ref as string) {
+export func listDirectory(
+    c as Client,
+    repo as string,
+    path as string,
+    ref as string) as list of Entry {
     def url as string init repoPath($repo) + "/contents";
     if ($path != "") {
         $url = $url + "/" + segments($path, "directory");
@@ -2393,7 +2424,7 @@ func issuePath(repo as string, number as int) {
  * @return {list of Issue} the issues
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func issues(c as Client, repo as string, state as string) {
+export func issues(c as Client, repo as string, state as string) as list of Issue {
     def out as list of Issue init [];
     for (def d in getAll($c, repoPath($repo) + "/issues?state=" + checkState($state))) {
         if (kindAt($d, "/pull_request") != "map") {
@@ -2412,7 +2443,7 @@ export func issues(c as Client, repo as string, state as string) {
  * @return {list of Issue} the matches, best first
  * @throws {GithubError} kind `"github"` on an empty query, or as `getAll`
  */
-export func searchIssues(c as Client, query as string) {
+export func searchIssues(c as Client, query as string) as list of Issue {
     if (strings.trim($query) == "") {
         fail("a search needs a query");
     }
@@ -2433,7 +2464,7 @@ export func searchIssues(c as Client, query as string) {
  * @throws {GithubError} kind `"github"` when it does not exist (HTTP 404),
  *   or as `call`
  */
-export func issue(c as Client, repo as string, number as int) {
+export func issue(c as Client, repo as string, number as int) as Issue {
     return issueFrom(call($c, "GET", issuePath($repo, $number), ""));
 }
 
@@ -2448,7 +2479,7 @@ export func issue(c as Client, repo as string, number as int) {
  * @throws {GithubError} kind `"github"` on an empty title, or as `call`
  *   (HTTP 410 when issues are turned off)
  */
-export func createIssue(c as Client, repo as string, title as string, body as string) {
+export func createIssue(c as Client, repo as string, title as string, body as string) as Issue {
     if (strings.trim($title) == "") {
         fail("an issue needs a title");
     }
@@ -2465,7 +2496,7 @@ export func createIssue(c as Client, repo as string, title as string, body as st
  * @return {Issue} the closed issue
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func closeIssue(c as Client, repo as string, number as int) {
+export func closeIssue(c as Client, repo as string, number as int) as Issue {
     return issueFrom(call(
         $c,
         "PATCH",
@@ -2482,7 +2513,7 @@ export func closeIssue(c as Client, repo as string, number as int) {
  * @return {Issue} the reopened issue
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func reopenIssue(c as Client, repo as string, number as int) {
+export func reopenIssue(c as Client, repo as string, number as int) as Issue {
     return issueFrom(call($c, "PATCH", issuePath($repo, $number), objectOf({"state": "open"}, {})));
 }
 
@@ -2497,7 +2528,12 @@ export func reopenIssue(c as Client, repo as string, number as int) {
  * @return {Issue} the issue
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func editIssue(c as Client, repo as string, number as int, title as string, body as string) {
+export func editIssue(
+    c as Client,
+    repo as string,
+    number as int,
+    title as string,
+    body as string) as Issue {
     def doc as string init objectOf({"title": $title, "body": $body}, {});
     return issueFrom(call($c, "PATCH", issuePath($repo, $number), $doc));
 }
@@ -2512,7 +2548,11 @@ export func editIssue(c as Client, repo as string, number as int, title as strin
  * @return {Issue} the issue
  * @throws {GithubError} kind `"github"` on a bad name, or as `call`
  */
-export func setAssignees(c as Client, repo as string, number as int, names as list of string) {
+export func setAssignees(
+    c as Client,
+    repo as string,
+    number as int,
+    names as list of string) as Issue {
     for (def name in $names) {
         checkOwner($name);
     }
@@ -2531,7 +2571,7 @@ export func setAssignees(c as Client, repo as string, number as int, names as li
  * @throws {GithubError} kind `"github"` on a negative number (status 0), or
  *   as `call`
  */
-export func setMilestone(c as Client, repo as string, number as int, milestone as int) {
+export func setMilestone(c as Client, repo as string, number as int, milestone as int) as Issue {
     if ($milestone < 0) {
         fail("a milestone number is 1 or more, or 0 for none, got " + convert.toString($milestone));
     }
@@ -2568,7 +2608,7 @@ func commentFrom(d as json.Value) {
  * @return {list of Comment} the comments
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func comments(c as Client, repo as string, number as int) {
+export func comments(c as Client, repo as string, number as int) as list of Comment {
     def out as list of Comment init [];
     for (def d in getAll($c, issuePath($repo, $number) + "/comments")) {
         $out[] = commentFrom($d);
@@ -2586,7 +2626,7 @@ export func comments(c as Client, repo as string, number as int) {
  * @return {Comment} the new comment
  * @throws {GithubError} kind `"github"` on an empty text, or as `call`
  */
-export func comment(c as Client, repo as string, number as int, body as string) {
+export func comment(c as Client, repo as string, number as int, body as string) as Comment {
     if (strings.trim($body) == "") {
         fail("a comment needs a text");
     }
@@ -2604,7 +2644,7 @@ export func comment(c as Client, repo as string, number as int, body as string) 
  * @return {Comment} the comment
  * @throws {GithubError} kind `"github"` on an empty text, or as `call`
  */
-export func editComment(c as Client, repo as string, id as int, body as string) {
+export func editComment(c as Client, repo as string, id as int, body as string) as Comment {
     if (strings.trim($body) == "") {
         fail("a comment needs a text");
     }
@@ -2620,7 +2660,7 @@ export func editComment(c as Client, repo as string, id as int, body as string) 
  * @param id {int} the comment id
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func deleteComment(c as Client, repo as string, id as int) {
+export func deleteComment(c as Client, repo as string, id as int) as null {
     call($c, "DELETE", repoPath($repo) + "/issues/comments/" + idOf($id, "comment id"), "");
 }
 
@@ -2668,7 +2708,7 @@ func labelsFrom(d as json.Value) {
  * @return {list of Label} the labels
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func labels(c as Client, repo as string) {
+export func labels(c as Client, repo as string) as list of Label {
     def out as list of Label init [];
     for (def d in getAll($c, repoPath($repo) + "/labels")) {
         $out[] = labelFrom($d, "");
@@ -2706,7 +2746,7 @@ export func createLabel(
     repo as string,
     name as string,
     color as string,
-    description as string) {
+    description as string) as Label {
     checkLabel($name);
     if (not regex.matches('^#[0-9A-Fa-f]{6}$', $color)) {
         fail("a label colour is #rrggbb, got " + shown($color));
@@ -2729,7 +2769,7 @@ export func createLabel(
  * @param name {string} the label's name
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func deleteLabel(c as Client, repo as string, name as string) {
+export func deleteLabel(c as Client, repo as string, name as string) as null {
     call($c, "DELETE", repoPath($repo) + "/labels/" + uri.encode(checkLabel($name)), "");
 }
 
@@ -2767,7 +2807,11 @@ func sendLabels(
  * @return {list of Label} its labels now
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func setIssueLabels(c as Client, repo as string, number as int, names as list of string) {
+export func setIssueLabels(
+    c as Client,
+    repo as string,
+    number as int,
+    names as list of string) as list of Label {
     return sendLabels($c, "PUT", $repo, $number, $names);
 }
 
@@ -2782,7 +2826,11 @@ export func setIssueLabels(c as Client, repo as string, number as int, names as 
  * @return {list of Label} its labels now
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func addIssueLabels(c as Client, repo as string, number as int, names as list of string) {
+export func addIssueLabels(
+    c as Client,
+    repo as string,
+    number as int,
+    names as list of string) as list of Label {
     return sendLabels($c, "POST", $repo, $number, $names);
 }
 
@@ -2796,7 +2844,7 @@ export func addIssueLabels(c as Client, repo as string, number as int, names as 
  * @throws {GithubError} kind `"github"` when the issue does not have it
  *   (HTTP 404), or as `call`
  */
-export func removeIssueLabel(c as Client, repo as string, number as int, name as string) {
+export func removeIssueLabel(c as Client, repo as string, number as int, name as string) as null {
     def path as string init issuePath($repo, $number) + "/labels/" + uri.encode(checkLabel($name));
     call($c, "DELETE", $path, "");
 }
@@ -2828,7 +2876,7 @@ func milestoneFrom(d as json.Value) {
  * @return {list of Milestone} the milestones
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func milestones(c as Client, repo as string, state as string) {
+export func milestones(c as Client, repo as string, state as string) as list of Milestone {
     def out as list of Milestone init [];
     for (def d in getAll($c, repoPath($repo) + "/milestones?state=" + checkState($state))) {
         $out[] = milestoneFrom($d);
@@ -2853,7 +2901,7 @@ export func createMilestone(
     repo as string,
     title as string,
     description as string,
-    dueOn as string) {
+    dueOn as string) as Milestone {
     if (strings.trim($title) == "") {
         fail("a milestone needs a title");
     }
@@ -2877,7 +2925,11 @@ export func createMilestone(
  * @return {Milestone} the milestone
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func setMilestoneClosed(c as Client, repo as string, number as int, closed as bool) {
+export func setMilestoneClosed(
+    c as Client,
+    repo as string,
+    number as int,
+    closed as bool) as Milestone {
     def state as string init "open";
     if ($closed) {
         $state = "closed";
@@ -2894,7 +2946,7 @@ export func setMilestoneClosed(c as Client, repo as string, number as int, close
  * @param number {int} the milestone's number
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func deleteMilestone(c as Client, repo as string, number as int) {
+export func deleteMilestone(c as Client, repo as string, number as int) as null {
     call($c, "DELETE", repoPath($repo) + "/milestones/" + idOf($number, "milestone number"), "");
 }
 
@@ -2942,7 +2994,7 @@ func pullPath(repo as string, number as int) {
  * @return {list of PullRequest} the pull requests
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func pullRequests(c as Client, repo as string, state as string) {
+export func pullRequests(c as Client, repo as string, state as string) as list of PullRequest {
     def out as list of PullRequest init [];
     for (def d in getAll($c, repoPath($repo) + "/pulls?state=" + checkState($state))) {
         $out[] = pullFrom($d);
@@ -2960,7 +3012,7 @@ export func pullRequests(c as Client, repo as string, state as string) {
  * @throws {GithubError} kind `"github"` when it does not exist (HTTP 404),
  *   or as `call`
  */
-export func pullRequest(c as Client, repo as string, number as int) {
+export func pullRequest(c as Client, repo as string, number as int) as PullRequest {
     return pullFrom(call($c, "GET", pullPath($repo, $number), ""));
 }
 
@@ -2990,7 +3042,7 @@ export func createPullRequest(
     base as string,
     title as string,
     body as string,
-    isDraft as bool) {
+    isDraft as bool) as PullRequest {
     if (strings.trim($title) == "" or $head == "" or $base == "") {
         fail("a pull request needs a head, a base and a title");
     }
@@ -3022,7 +3074,7 @@ export func mergePullRequest(
     repo as string,
     number as int,
     style as string,
-    deleteBranch as bool) {
+    deleteBranch as bool) as null {
     if (not lists.contains(MERGE_STYLES, $style)) {
         fail("a merge style is one of " + strings.join(MERGE_STYLES, ", ") + ", got " +
             shown($style));
@@ -3097,7 +3149,7 @@ export func editPullRequest(
     repo as string,
     number as int,
     title as string,
-    body as string) {
+    body as string) as PullRequest {
     def doc as string init objectOf({"title": $title, "body": $body}, {});
     return pullFrom(call($c, "PATCH", pullPath($repo, $number), $doc));
 }
@@ -3141,7 +3193,7 @@ export func reviewPullRequest(
     repo as string,
     number as int,
     event as string,
-    body as string) {
+    body as string) as Review {
     if (not lists.contains(REVIEW_EVENTS, $event)) {
         fail("a review is APPROVE, REQUEST_CHANGES or COMMENT, got " + shown($event));
     }
@@ -3161,7 +3213,7 @@ export func reviewPullRequest(
  * @return {list of Review} the reviews
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func reviews(c as Client, repo as string, number as int) {
+export func reviews(c as Client, repo as string, number as int) as list of Review {
     def out as list of Review init [];
     for (def d in getAll($c, pullPath($repo, $number) + "/reviews")) {
         $out[] = reviewFrom($d, "");
@@ -3180,7 +3232,11 @@ export func reviews(c as Client, repo as string, number as int) {
  * @throws {GithubError} kind `"github"` on a bad name, or as `call`
  *   (HTTP 422 for a user who is no collaborator)
  */
-export func requestReviewers(c as Client, repo as string, number as int, names as list of string) {
+export func requestReviewers(
+    c as Client,
+    repo as string,
+    number as int,
+    names as list of string) as null {
     if (len($names) == 0) {
         fail("a review request names a reviewer");
     }
@@ -3200,7 +3256,7 @@ export func requestReviewers(c as Client, repo as string, number as int, names a
  * @return {list of ChangedFile} the files
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func pullRequestFiles(c as Client, repo as string, number as int) {
+export func pullRequestFiles(c as Client, repo as string, number as int) as list of ChangedFile {
     def out as list of ChangedFile init [];
     for (def d in getAll($c, pullPath($repo, $number) + "/files")) {
         $out[] = ChangedFile{
@@ -3267,7 +3323,7 @@ func releaseFrom(d as json.Value) {
  * @return {list of Release} the releases
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func releases(c as Client, repo as string) {
+export func releases(c as Client, repo as string) as list of Release {
     def out as list of Release init [];
     for (def d in getAll($c, repoPath($repo) + "/releases")) {
         $out[] = releaseFrom($d);
@@ -3285,7 +3341,7 @@ export func releases(c as Client, repo as string) {
  * @throws {GithubError} kind `"github"` when there is none (HTTP 404), or as
  *   `call`
  */
-export func release(c as Client, repo as string, tag as string) {
+export func release(c as Client, repo as string, tag as string) as Release {
     def path as string init repoPath($repo) + "/releases/tags/" + segments($tag, "tag");
     return releaseFrom(call($c, "GET", $path, ""));
 }
@@ -3300,7 +3356,7 @@ export func release(c as Client, repo as string, tag as string) {
  * @throws {GithubError} kind `"github"` when there is none (HTTP 404), or as
  *   `call`
  */
-export func latestRelease(c as Client, repo as string) {
+export func latestRelease(c as Client, repo as string) as Release {
     return releaseFrom(call($c, "GET", repoPath($repo) + "/releases/latest", ""));
 }
 
@@ -3325,7 +3381,7 @@ export func createRelease(
     target as string,
     name as string,
     body as string,
-    isPrerelease as bool) {
+    isPrerelease as bool) as Release {
     segments($tag, "tag");
     def doc as string init objectOf(
         {
@@ -3349,7 +3405,12 @@ export func createRelease(
  * @return {Release} the release
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func editRelease(c as Client, repo as string, id as int, name as string, body as string) {
+export func editRelease(
+    c as Client,
+    repo as string,
+    id as int,
+    name as string,
+    body as string) as Release {
     def doc as string init objectOf({"name": $name, "body": $body}, {});
     def path as string init repoPath($repo) + "/releases/" + idOf($id, "release id");
     return releaseFrom(call($c, "PATCH", $path, $doc));
@@ -3363,7 +3424,7 @@ export func editRelease(c as Client, repo as string, id as int, name as string, 
  * @param id {int} the release id
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func deleteRelease(c as Client, repo as string, id as int) {
+export func deleteRelease(c as Client, repo as string, id as int) as null {
     call($c, "DELETE", repoPath($repo) + "/releases/" + idOf($id, "release id"), "");
 }
 
@@ -3392,7 +3453,7 @@ export func uploadAsset(
     releaseId as int,
     name as string,
     contentType as string,
-    data as bytes) {
+    data as bytes) as Asset {
     if ($name == "" or strings.contains($name, "/") or regex.matches('[\x00-\x1f\x7f]', $name)) {
         fail("an asset name holds no / or control characters, got " + shown($name));
     }
@@ -3463,7 +3524,7 @@ func mediaType(contentType as string) {
  * @throws {Error} kind `"limit"` for a file over `maxBytes`, or after too
  *   many redirects
  */
-export func downloadAsset(c as Client, asset as Asset, maxBytes as int) {
+export func downloadAsset(c as Client, asset as Asset, maxBytes as int) as bytes {
     if (not strings.startsWith($asset.apiUrl, $c.url + "/repos/")) {
         fail("the asset " + shown($asset.name) + " is not on " + $c.url + ": " +
             shown($asset.apiUrl));
@@ -3492,7 +3553,13 @@ export func downloadAsset(c as Client, asset as Asset, maxBytes as int) {
                     convert.toString(MAX_REDIRECTS) + " redirects"
             };
         }
-        def next as string init uri.resolve($url, $location);
+        def next as string init "";
+        try {
+            $next = uri.resolve($url, $location);
+        } catch (e) {
+            fail("GET " + withoutQuery($url) + ": a redirect to no valid URL: " +
+                shown(withoutQuery($location)));
+        }
         if (strings.startsWith($url, "https://") and not strings.startsWith($next, "https://")) {
             fail("GET " + withoutQuery($url) + ": refused a redirect away from https: " +
                 shown(withoutQuery($next)));
@@ -3512,7 +3579,7 @@ export func downloadAsset(c as Client, asset as Asset, maxBytes as int) {
  * @param assetId {int} the asset id
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func deleteAsset(c as Client, repo as string, assetId as int) {
+export func deleteAsset(c as Client, repo as string, assetId as int) as null {
     call($c, "DELETE", repoPath($repo) + "/releases/assets/" + idOf($assetId, "asset id"), "");
 }
 
@@ -3650,7 +3717,7 @@ func gistsAt(c as Client, path as string) {
  * @example
  *   for (def g in github.gists($c)) { io.printf("%s %s\n", $g.id, $g.description); }
  */
-export func gists(c as Client) {
+export func gists(c as Client) as list of Gist {
     return gistsAt($c, "/gists");
 }
 
@@ -3662,7 +3729,7 @@ export func gists(c as Client) {
  * @return {list of Gist} the gists, their files without content
  * @throws {GithubError} kind `"github"` on a bad name, or as `getAll`
  */
-export func userGists(c as Client, user as string) {
+export func userGists(c as Client, user as string) as list of Gist {
     return gistsAt($c, "/users/" + checkOwner($user) + "/gists");
 }
 
@@ -3673,7 +3740,7 @@ export func userGists(c as Client, user as string) {
  * @return {list of Gist} the gists, their files without content
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func starredGists(c as Client) {
+export func starredGists(c as Client) as list of Gist {
     return gistsAt($c, "/gists/starred");
 }
 
@@ -3687,7 +3754,7 @@ export func starredGists(c as Client) {
  * @throws {GithubError} kind `"github"` on a bad id, when there is none
  *   (HTTP 404), or as `call`
  */
-export func gist(c as Client, id as string) {
+export func gist(c as Client, id as string) as Gist {
     return gistFrom(call($c, "GET", "/gists/" + checkGistId($id), ""), "");
 }
 
@@ -3700,7 +3767,7 @@ export func gist(c as Client, id as string) {
  * @return {Gist} the gist at that revision
  * @throws {GithubError} kind `"github"` on a bad id or SHA, or as `call`
  */
-export func gistRevision(c as Client, id as string, version as string) {
+export func gistRevision(c as Client, id as string, version as string) as Gist {
     if (not regex.matches('^[0-9a-f]{40}$', $version)) {
         fail("a gist revision is a 40-hex SHA, got " + shown($version));
     }
@@ -3715,7 +3782,7 @@ export func gistRevision(c as Client, id as string, version as string) {
  * @return {list of GistRevision} the revisions
  * @throws {GithubError} kind `"github"` on a bad id, or as `getAll`
  */
-export func gistRevisions(c as Client, id as string) {
+export func gistRevisions(c as Client, id as string) as list of GistRevision {
     def out as list of GistRevision init [];
     for (def d in getAll($c, "/gists/" + checkGistId($id) + "/commits")) {
         $out[] = GistRevision{
@@ -3748,7 +3815,7 @@ export func gistRevisions(c as Client, id as string) {
  *   def g as github.Gist init github.gist($c, "aa5a315d61ae9438b18d");
  *   def text as bytes init github.gistContent($c, $g.files[0], 0);
  */
-export func gistContent(c as Client, file as GistFile, maxBytes as int) {
+export func gistContent(c as Client, file as GistFile, maxBytes as int) as bytes {
     def url as string init $file.rawUrl;
     if ($url == "") {
         fail("the gist file " + shown($file.name) + " has no raw URL");
@@ -3809,7 +3876,7 @@ export func createGist(
     c as Client,
     description as string,
     isPublic as bool,
-    files as map of string to string) {
+    files as map of string to string) as Gist {
     if (len($files) == 0) {
         fail("a gist needs at least one file");
     }
@@ -3838,7 +3905,7 @@ export func editGist(
     c as Client,
     id as string,
     description as string,
-    files as map of string to string) {
+    files as map of string to string) as Gist {
     checkGistId($id);
     if ($description == "" and len($files) == 0) {
         fail("editGist needs a description or a file to change");
@@ -3863,7 +3930,7 @@ export func editGist(
  * @return {Gist} the gist
  * @throws {GithubError} kind `"github"` on a bad id or name, or as `call`
  */
-export func renameGistFile(c as Client, id as string, name as string, newName as string) {
+export func renameGistFile(c as Client, id as string, name as string, newName as string) as Gist {
     checkGistId($id);
     def entry as json.Value init json.set(json.decode('{}'), "/filename", checkGistFile($newName));
     def doc as json.Value init json.set(
@@ -3883,7 +3950,7 @@ export func renameGistFile(c as Client, id as string, name as string, newName as
  * @return {Gist} the gist
  * @throws {GithubError} kind `"github"` on a bad id or name, or as `call`
  */
-export func deleteGistFile(c as Client, id as string, name as string) {
+export func deleteGistFile(c as Client, id as string, name as string) as Gist {
     checkGistId($id);
     def doc as json.Value init json.set(
         json.decode('{"files":{}}'),
@@ -3899,7 +3966,7 @@ export func deleteGistFile(c as Client, id as string, name as string) {
  * @param id {string} the gist id
  * @throws {GithubError} kind `"github"` on a bad id, or as `call`
  */
-export func deleteGist(c as Client, id as string) {
+export func deleteGist(c as Client, id as string) as null {
     call($c, "DELETE", "/gists/" + checkGistId($id), "");
 }
 
@@ -3912,7 +3979,7 @@ export func deleteGist(c as Client, id as string) {
  * @throws {GithubError} kind `"github"` on a bad id, or as `call` (HTTP 422
  *   for one's own gist)
  */
-export func forkGist(c as Client, id as string) {
+export func forkGist(c as Client, id as string) as Gist {
     return gistFrom(call($c, "POST", "/gists/" + checkGistId($id) + "/forks", ""), "");
 }
 
@@ -3923,7 +3990,7 @@ export func forkGist(c as Client, id as string) {
  * @param id {string} the gist id
  * @throws {GithubError} kind `"github"` on a bad id, or as `call`
  */
-export func starGist(c as Client, id as string) {
+export func starGist(c as Client, id as string) as null {
     call($c, "PUT", "/gists/" + checkGistId($id) + "/star", "");
 }
 
@@ -3934,7 +4001,7 @@ export func starGist(c as Client, id as string) {
  * @param id {string} the gist id
  * @throws {GithubError} kind `"github"` on a bad id, or as `call`
  */
-export func unstarGist(c as Client, id as string) {
+export func unstarGist(c as Client, id as string) as null {
     call($c, "DELETE", "/gists/" + checkGistId($id) + "/star", "");
 }
 
@@ -3947,7 +4014,7 @@ export func unstarGist(c as Client, id as string) {
  * @throws {GithubError} kind `"github"` on a bad id, or as `call` for any
  *   answer but 204 and 404
  */
-export func isGistStarred(c as Client, id as string) {
+export func isGistStarred(c as Client, id as string) as bool {
     try {
         call($c, "GET", "/gists/" + checkGistId($id) + "/star", "");
     } catch (e) {
@@ -3989,7 +4056,7 @@ func commitFrom(d as json.Value) {
  * @throws {GithubError} kind `"github"` as `getAll` (HTTP 409 for an empty
  *   repository)
  */
-export func commits(c as Client, repo as string, ref as string, path as string) {
+export func commits(c as Client, repo as string, ref as string, path as string) as list of Commit {
     def query as string init repoPath($repo) + "/commits?per_page=" + convert.toString(PAGE_SIZE);
     if ($ref != "") {
         $query = $query + "&sha=" + uri.encode(checked($ref, "ref"));
@@ -4015,7 +4082,7 @@ export func commits(c as Client, repo as string, ref as string, path as string) 
  * @throws {GithubError} kind `"github"` when there is none (HTTP 404 or
  *   422), or as `call`
  */
-export func commit(c as Client, repo as string, sha as string) {
+export func commit(c as Client, repo as string, sha as string) as Commit {
     def path as string init repoPath($repo) + "/commits/" + uri.encode(checked($sha, "commit"));
     return commitFrom(call($c, "GET", $path, ""));
 }
@@ -4064,7 +4131,7 @@ export func setCommitStatus(
     state as string,
     context as string,
     description as string,
-    targetUrl as string) {
+    targetUrl as string) as CommitStatus {
     if (not lists.contains(STATUS_STATES, $state)) {
         fail("a commit status is one of " + strings.join(STATUS_STATES, ", ") + ", got " +
             shown($state));
@@ -4090,7 +4157,7 @@ export func setCommitStatus(
  * @return {list of CommitStatus} the statuses
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func commitStatuses(c as Client, repo as string, ref as string) {
+export func commitStatuses(c as Client, repo as string, ref as string) as list of CommitStatus {
     def out as list of CommitStatus init [];
     def path as string init repoPath($repo) + "/commits/" + uri.encode(checked($ref, "ref")) +
         "/statuses";
@@ -4111,7 +4178,7 @@ export func commitStatuses(c as Client, repo as string, ref as string) {
  * @return {CombinedStatus} the combined status
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func combinedStatus(c as Client, repo as string, ref as string) {
+export func combinedStatus(c as Client, repo as string, ref as string) as CombinedStatus {
     def path as string init repoPath($repo) + "/commits/" + uri.encode(checked($ref, "ref")) +
         "/status";
     def all as Paged init collect($c, $path);
@@ -4132,7 +4199,7 @@ export func combinedStatus(c as Client, repo as string, ref as string) {
  * @return {list of CheckRun} the check runs
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func checkRuns(c as Client, repo as string, ref as string) {
+export func checkRuns(c as Client, repo as string, ref as string) as list of CheckRun {
     def path as string init repoPath($repo) + "/commits/" + uri.encode(checked($ref, "ref")) +
         "/check-runs";
     def out as list of CheckRun init [];
@@ -4171,7 +4238,7 @@ export func dispatchWorkflow(
     repo as string,
     workflow as string,
     ref as string,
-    inputs as map of string to string) {
+    inputs as map of string to string) as int {
     def path as string init repoPath($repo) + "/actions/workflows/" +
         uri.encode(checked($workflow, "workflow")) +
         "/dispatches";
@@ -4220,7 +4287,7 @@ func dispatchBody(c as Client, ref as string, inputs as map of string to string)
  * @return {WorkflowRun} the run
  * @throws {GithubError} kind `"github"` as `call`
  */
-export func workflowRun(c as Client, repo as string, id as int) {
+export func workflowRun(c as Client, repo as string, id as int) as WorkflowRun {
     def d as json.Value init call(
         $c,
         "GET",
@@ -4263,7 +4330,7 @@ func checkVariable(name as string) {
  * @return {list of string} the names
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func secrets(c as Client, repo as string) {
+export func secrets(c as Client, repo as string) as list of string {
     def out as list of string init [];
     for (def d in getAll($c, repoPath($repo) + "/actions/secrets")) {
         $out[] = field($d, "/name");
@@ -4284,7 +4351,7 @@ export func secrets(c as Client, repo as string) {
  * @throws {GithubError} kind `"github"` on a bad name or value, on a public
  *   key that is not 32 bytes of base64, or as `call`
  */
-export func setSecret(c as Client, repo as string, name as string, value as string) {
+export func setSecret(c as Client, repo as string, name as string, value as string) as null {
     checkVariable($name);
     def plain as bytes init encoding.encode("utf-8", $value);
     if (len($plain) == 0 or len($plain) > MAX_SECRET_BYTES) {
@@ -4330,7 +4397,7 @@ export func setSecret(c as Client, repo as string, name as string, value as stri
  * @param name {string} the secret's name
  * @throws {GithubError} kind `"github"` on a bad name, or as `call`
  */
-export func deleteSecret(c as Client, repo as string, name as string) {
+export func deleteSecret(c as Client, repo as string, name as string) as null {
     call($c, "DELETE", repoPath($repo) + "/actions/secrets/" + checkVariable($name), "");
 }
 
@@ -4342,7 +4409,7 @@ export func deleteSecret(c as Client, repo as string, name as string) {
  * @return {map of string to string} each variable's value by its name
  * @throws {GithubError} kind `"github"` as `getAll`
  */
-export func variables(c as Client, repo as string) {
+export func variables(c as Client, repo as string) as map of string to string {
     def out as map of string to string init {};
     for (def d in getAll($c, repoPath($repo) + "/actions/variables")) {
         $out[field($d, "/name")] = field($d, "/value");
@@ -4361,7 +4428,7 @@ export func variables(c as Client, repo as string) {
  * @throws {GithubError} kind `"github"` on a bad name or an empty value, or
  *   as `call`
  */
-export func setVariable(c as Client, repo as string, name as string, value as string) {
+export func setVariable(c as Client, repo as string, name as string, value as string) as null {
     checkVariable($name);
     if ($value == "") {
         fail("a variable needs a value");
@@ -4387,7 +4454,7 @@ export func setVariable(c as Client, repo as string, name as string, value as st
  * @param name {string} the variable's name
  * @throws {GithubError} kind `"github"` on a bad name, or as `call`
  */
-export func deleteVariable(c as Client, repo as string, name as string) {
+export func deleteVariable(c as Client, repo as string, name as string) as null {
     call($c, "DELETE", repoPath($repo) + "/actions/variables/" + checkVariable($name), "");
 }
 
@@ -4418,7 +4485,8 @@ func field(v as json.Value, ptr as string) {
     if ($kind == "string") {
         return json.asString($v, $ptr);
     } elseif ($kind == "int") {
-        return convert.toString(json.asInt($v, $ptr));
+        # json.encode, not asInt: an int may be past 64 bits
+        return json.encode(json.get($v, $ptr));
     } elseif ($kind == "float") {
         return convert.toString(json.asFloat($v, $ptr));
     } elseif ($kind == "bool") {
@@ -4436,13 +4504,22 @@ func field(v as json.Value, ptr as string) {
  * @param v {json.Value} the document
  * @param ptr {string} the pointer
  * @return {int} the number; 0 for absent, `null` or not numeric
+ * @throws {GithubError} kind `"github"` on a number past 64 bits
  */
 func numberAt(v as json.Value, ptr as string) {
     def kind as string init kindAt($v, $ptr);
     if ($kind == "int") {
-        return json.asInt($v, $ptr);
+        try {
+            return json.asInt($v, $ptr);
+        } catch (e) {
+            fail("the reply's " + shown($ptr) + " is an integer past 64 bits");
+        }
     } elseif ($kind == "float") {
-        return math.trunc(json.asFloat($v, $ptr));
+        try {
+            return math.trunc(json.asFloat($v, $ptr));
+        } catch (e) {
+            fail("the reply's " + shown($ptr) + " is a number past 64 bits");
+        }
     } elseif ($kind == "string") {
         try {
             return convert.toInt(strings.trim(json.asString($v, $ptr)));

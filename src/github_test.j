@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * White-box tests for github: jennifer test src/github_test.j
@@ -235,6 +235,16 @@ func testClientAddresses() {
         } catch (e) {
             testing.assertEqual($e.status, 0);
             testing.assertContains(messageOf($e), "github: ");
+        }
+    }
+    # a password in the address stays out of the message
+    for (def bad in ["https://ada:s3c/ret@ghe.local", "ftp://ada:s3c/ret@x", "ada:s3c/ret@x"]) {
+        try {
+            client($bad);
+            missed();
+        } catch (e) {
+            testing.assertContains(messageOf($e), "***@");
+            testing.assertFalse(strings.contains($e.message, "s3c/ret"));
         }
     }
 }
@@ -1039,6 +1049,18 @@ func testDownloadAssetChecks() {
     }
     finish($api);
     finish($storage);
+    # A Location that is no URL is the deck's error.
+    def nowhere as map of string to string init {"Location": "http://[x"};
+    def broken as Fake init fake([Reply{status: 302, headers: $nowhere, body: ""}]);
+    def h as Client init tokenClient($broken);
+    $a.apiUrl = $h.url + "/repos/me/app/releases/assets/9";
+    try {
+        downloadAsset($h, $a, 0);
+        missed();
+    } catch (e) {
+        testing.assertContains(messageOf($e), "a redirect to no valid URL");
+    }
+    finish($broken);
     # A body over the cap is kind "limit".
     def big as Fake init fake([ok(strings.replicate("x", 100))]);
     def b as Client init tokenClient($big);
@@ -1602,6 +1624,17 @@ func testReaders() {
     testing.assertEqual(items($d, "/l"), ["/l/0", "/l/1"]);
     testing.assertEqual(items(json.decode("[3]"), ""), ["/0"]);
     testing.assertEqual(objectOf({"a": "1", "b": ""}, {"c": true}), '{"a":"1","c":true}');
+    testing.assertEqual(
+        field(json.decode('{"n":18446744073709551615}'), "/n"),
+        "18446744073709551615");
+    for (def past in ['{"n":18446744073709551615}', '{"n":1e300}']) {
+        try {
+            numberAt(json.decode($past), "/n");
+            missed();
+        } catch (e) {
+            testing.assertContains(messageOf($e), "past 64 bits");
+        }
+    }
 }
 
 # A draft is a real draft: `"draft": true` in the POST, no title prefix.
@@ -1789,7 +1822,7 @@ func testPlainHttpOnlyToThisMachine() {
     testing.assertEqual(finish($f)[0].auth, "Bearer t0k3n");
 }
 
-# withPlainHttp reaches GraphQL as well: graphql.j from 0.27.0 refuses a
+# withPlainHttp reaches GraphQL as well: graphql.j refuses a
 # token over plain http unless its client allows it, so the deck does.
 # `.invalid` never resolves, so the request ends in a DNS failure (kind
 # "net"), not in a refusal (kind "github").
