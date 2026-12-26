@@ -1,6 +1,3 @@
-<!-- SPDX-License-Identifier: LGPL-3.0-only -->
-<!-- SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev> -->
-
 # Design
 
 ## Scope
@@ -175,9 +172,9 @@ the message; a helper that takes a caught error is typed `GithubError`.
 
 ## Dependencies on the interpreter
 
-- Floor `>=0.28.0` (the calls 0.29.0 removes are replaced by their 0.28.0 forms), for the UTF-8 codecs of `encoding.encode` / `decode`
-  and `strings.replicate`; the default binary and the `net` capability (not
-  `jennifer-tiny`).
+- Floor `>=0.29.0`, for the declared return types of the exported
+  functions; 0.28.0 added `http.sendBytes`. The default binary and the `net`
+  capability (not `jennifer-tiny`).
 - `crypto.wrap("nacl-sealedbox")` for `setSecret` (`jennifer`'s M28.58).
 - `http.send` keeping only safe headers on a cross-origin redirect (M28.59).
 - A reached cap as kind `"limit"` (M28.54), error structs accepted by
