@@ -667,8 +667,8 @@ func failStatus(message as string, status as int) {
 # reached cap stays kind "limit", a deadline "timeout" and a connection closed
 # under the call "closed", with the request in front of the cause; a cancelled
 # task is passed on as it is; anything else is a GithubError with status 0.
-# A net.NetError (kind "net") is not an Error, so callers rethrow it unchanged
-# before calling this.
+# A net.NetError (kind "net") and, since jennifer 0.31.0, an http.HttpError
+# (kind "http") are not an Error, so callers handle both before calling this.
 func failTransport(what as string, e as Error) {
     if ($e.kind == "cancelled") {
         throw $e;
@@ -1285,6 +1285,17 @@ func exchange(c as Client, method as string, path as string, body as string) {
         } catch (e) {
             if ($e.kind == "net") {
                 throw $e;
+            }
+            # a malformed reply or a refused request: an http.HttpError with
+            # the status, a plain Error without one before jennifer 0.31.0
+            if ($e.kind == "http") {
+                def status as int init 0;
+                try {
+                    $status = $e.status;
+                } catch (absent) {
+                    $status = 0;
+                }
+                failStatus($verb + " " + $path + ": " + plain($e.message, REASON), $status);
             }
             failTransport($verb + " " + $path, $e);
         }
@@ -2150,6 +2161,9 @@ func fetchBytes(c as Client, url as string, headers as map of string to string, 
     } catch (e) {
         if ($e.kind == "net") {
             throw $e;
+        }
+        if ($e.kind == "http") {
+            fail($what + ": " + plain($e.message, REASON));
         }
         failTransport($what, $e);
     }
@@ -3462,20 +3476,24 @@ export func uploadAsset(
     def headers as map of string to string init apiHeaders($c);
     $headers["Content-Type"] = mediaType($contentType);
     checkPlain($c);
-    def r as http.Response;
+    def raw as http.BytesResponse;
     try {
-        $r = textResponse(http.sendBytes(
+        $raw = http.sendBytes(
             "POST",
             $c.uploadUrl + $path,
             $headers,
             $data,
-            httpOptions(idleMs($c), 0, $c.tls)));
+            httpOptions(idleMs($c), 0, $c.tls));
     } catch (e) {
         if ($e.kind == "net") {
             throw $e;
         }
+        if ($e.kind == "http") {
+            fail("POST " + $path + ": " + plain($e.message, REASON));
+        }
         failTransport("POST " + $path, $e);
     }
+    def r as http.Response init textResponse($raw, "POST " + $path);
     if ($r.status < 200 or $r.status >= 300) {
         failStatus(
             "POST " + $path + ": " + failureText($r.status, $r.statusText, $r.headers, $r.body),
@@ -4582,16 +4600,14 @@ func httpOptions(timeoutMs as int, maxBytes as int, tls as net.TLSOptions) {
 }
 
 # textResponse is a byte response with its body decoded as UTF-8; a body that is
-# not valid UTF-8 throws kind "http".
-func textResponse(r as http.BytesResponse) {
+# not valid UTF-8 is a GithubError with the reply's status. `what` is the
+# request, for the message.
+func textResponse(r as http.BytesResponse, what as string) {
     def body as string;
     try {
         $body = encoding.decode("utf-8", $r.body);
     } catch (e) {
-        throw Error{
-            kind: "http",
-            message: "http: response body is not valid UTF-8 (use the byte verbs)"
-        };
+        failStatus($what + ": the reply body is not valid UTF-8", $r.status);
     }
     return http.Response{
         status: $r.status,

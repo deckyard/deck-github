@@ -113,8 +113,10 @@ its cap, a reply past the JSON decoder's caps, which passes unchanged), `"timeou
 the message), and `"cancelled"` unchanged. A network failure (refused,
 reset, unreachable, DNS, TLS, a close before any reply) is the interpreter's
 `net.NetError` of kind `"net"`, passed on unchanged so its `reason`, `sent`
-and `replied` fields survive. Other transport failures are a `GithubError`
-with status 0. Callers branch on `kind` and `status`, never on
+and `replied` fields survive. Other transport failures are a `GithubError`:
+a malformed reply or a refused request (kind `"http"` in `http`) with status
+0, a body that is not UTF-8 with the reply's status (0 before `jennifer`
+0.31.0 for the JSON calls, where `http` does not hand it over). Callers branch on `kind` and `status`, never on
 the message; a helper that takes a caught error is typed `GithubError`.
 
 ## Security and limits
